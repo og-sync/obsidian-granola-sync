@@ -1,6 +1,6 @@
 {
   "name": "obsidian-granola-sync",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Sync Granola meeting notes into your vault using the official Granola API.",
   "main": "main.js",
   "scripts": {
