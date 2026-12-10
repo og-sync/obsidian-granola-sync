@@ -81,3 +81,88 @@ describe("AttachmentSyncService", () => {
     expect(app.vault.createBinary).not.toHaveBeenCalled();
   });
 });
+
+// Time reads and network metadata refresh are nondeterministic/external;
+// the real service still performs validation, downloading and vault writes.
+describe("short-lived attachment URLs", () => {
+  const request = requestUrl as jest.Mock;
+  const fresh = { ...image, url: "https://cdn.example/fresh" };
+  let app: any;
+  let refresh: jest.Mock;
+  beforeEach(() => {
+    request.mockReset();
+    jest.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-10T12:00:00Z"));
+    app = { vault: { getAbstractFileByPath: jest.fn().mockReturnValue(null), createFolder: jest.fn().mockResolvedValue(undefined), createBinary: jest.fn().mockResolvedValue(undefined) } };
+    refresh = jest.fn().mockResolvedValue([fresh]);
+    request.mockResolvedValue({ status: 200, headers: { "content-type": "image/png" }, arrayBuffer: bytes });
+  });
+  afterEach(() => jest.restoreAllMocks());
+  const expired = { ...image, url_expires_at: "2026-12-10T11:59:59Z" };
+  const sync = (attachments = [image]) => new AttachmentSyncService(app, {}, refresh).sync({ ...doc, attachments });
+
+  test("refreshes expired metadata before downloading and embeds the local file", async () => {
+    const result = await sync([expired]);
+    expect(result.attachments?.[0].local_path).toMatch(/att_photo.png$/);
+    expect(request.mock.calls.map(([options]) => options.url)).toEqual([fresh.url]);
+    expect(request.mock.calls[0][0].headers).toBeUndefined();
+    expect(refresh).toHaveBeenCalledWith(expect.objectContaining({ id: doc.id }));
+  });
+  test.each([401, 403])("refreshes once on download HTTP %s without an expiry field", async (status) => {
+    request.mockResolvedValueOnce({ status });
+    expect((await sync()).attachments?.[0].local_path).toMatch(/att_photo.png$/);
+    expect(request.mock.calls.map(([options]) => options.url)).toEqual([image.url, fresh.url]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  test("does not retry indefinitely when the refreshed download is forbidden", async () => {
+    request.mockResolvedValue({ status: 403 });
+    expect((await sync()).attachments?.[0].local_path).toBeUndefined();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+  test("does not download removed attachments from stale URLs", async () => {
+    refresh.mockResolvedValue([]);
+    expect((await sync([expired])).attachments?.[0].local_path).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  });
+  test("keeps metadata refresh failure nonfatal without exposing the URL", async () => {
+    refresh.mockRejectedValue(new Error("offline"));
+    expect((await sync([expired])).attachments?.[0].local_path).toBeUndefined();
+    expect(app.vault.createBinary).not.toHaveBeenCalled();
+  });
+  test("reuses a local image even if its old URL has expired", async () => {
+    app.vault.getAbstractFileByPath.mockReturnValue({ path: "existing" });
+    expect((await sync([expired])).attachments?.[0].local_path).toMatch(/att_photo.png$/);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+  test("rejects an unsafe refreshed URL", async () => {
+    refresh.mockResolvedValue([{ ...fresh, url: "http://cdn.example/fresh" }]);
+    expect((await sync([expired])).attachments?.[0].local_path).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  });
+  test("refreshes just before expiry but uses a URL with ample lifetime", async () => {
+    await sync([{ ...image, url_expires_at: "2026-12-10T12:00:04Z" }]);
+    expect(request.mock.calls[0][0].url).toBe(fresh.url);
+    request.mockClear();
+    refresh.mockClear();
+    await sync([{ ...image, url_expires_at: "2026-12-10T12:01:00Z" }]);
+    expect(request.mock.calls[0][0].url).toBe(image.url);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+  test("does not refresh twice when the proactive refresh still returns a forbidden URL", async () => {
+    request.mockResolvedValue({ status: 403 });
+    expect((await sync([expired])).attachments?.[0].local_path).toBeUndefined();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+  test("matches refreshed attachments by ID rather than response order", async () => {
+    refresh.mockResolvedValue([screenshot, fresh]);
+    expect((await sync([expired])).attachments?.[0].local_path).toMatch(/att_photo.png$/);
+    expect(request.mock.calls[0][0].url).toBe(fresh.url);
+  });
+  test("does not refresh unrelated download failures", async () => {
+    request.mockResolvedValue({ status: 500 });
+    expect((await sync()).attachments?.[0].local_path).toBeUndefined();
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
