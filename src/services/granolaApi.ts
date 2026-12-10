@@ -93,7 +93,13 @@ function parseOrThrow<TSchema extends v.GenericSchema>(
   const result = v.safeParse(schema, data);
   if (!result.success) {
     log.error(`Validation failed for ${label}:`);
-    log.error(JSON.stringify(result.issues, null, 2));
+    // Issue inputs/path values can contain whole notes and signed URLs.
+    // Keep structural diagnostics without logging response content.
+    log.error(JSON.stringify(result.issues.map((issue) => ({
+      type: issue.type,
+      expected: issue.expected,
+      path: issue.path?.map((item) => item.key),
+    })), null, 2));
     throw new Error(`Invalid response from Granola API (${label})`);
   }
   return result.output;
