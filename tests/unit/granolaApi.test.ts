@@ -6,6 +6,7 @@ import {
   verifyApiKey,
   noteDetailToGranolaDoc,
   GranolaAuthError,
+  GranolaFolderError,
   __setRequestDelayMs,
 } from "../../src/services/granolaApi";
 
@@ -61,6 +62,80 @@ describe("listAllNoteSummaries", () => {
     });
     await listAllNoteSummaries("grn_key", 7);
     expect(mockRequestUrl.mock.calls[0][0].url).toContain("created_after=");
+  });
+
+  describe("folder filter", () => {
+    const page = (...ids: string[]) => ({
+      status: 200,
+      json: { notes: ids.map(summary), hasMore: false, cursor: null },
+    });
+    const folderIdOf = (call: number) =>
+      new URL(mockRequestUrl.mock.calls[call][0].url).searchParams.get(
+        "folder_id"
+      );
+
+    test("disabled lists everything in one unfiltered call", async () => {
+      mockRequestUrl.mockResolvedValueOnce(page("not_a", "not_b"));
+      const notes = await listAllNoteSummaries("grn_key", 0);
+      expect(notes.map((n) => n.id)).toEqual(["not_a", "not_b"]);
+      expect(mockRequestUrl).toHaveBeenCalledTimes(1);
+      expect(folderIdOf(0)).toBeNull();
+    });
+
+    test("include lists each selected folder and never the full list", async () => {
+      mockRequestUrl
+        .mockResolvedValueOnce(page("not_a", "not_b"))
+        .mockResolvedValueOnce(page("not_b", "not_c"));
+      const notes = await listAllNoteSummaries("grn_key", 0, "include", [
+        "fol_1",
+        "fol_2",
+      ]);
+      expect(notes.map((n) => n.id).sort()).toEqual(["not_a", "not_b", "not_c"]);
+      expect(mockRequestUrl).toHaveBeenCalledTimes(2);
+      expect([folderIdOf(0), folderIdOf(1)]).toEqual(["fol_1", "fol_2"]);
+    });
+
+    test("include with no folder selected syncs nothing", async () => {
+      const notes = await listAllNoteSummaries("grn_key", 0, "include", []);
+      expect(notes).toEqual([]);
+      expect(mockRequestUrl).not.toHaveBeenCalled();
+    });
+
+    test("exclude drops every note listed in a selected folder", async () => {
+      mockRequestUrl
+        .mockResolvedValueOnce(page("not_a", "not_b", "not_c"))
+        .mockResolvedValueOnce(page("not_b"));
+      const notes = await listAllNoteSummaries("grn_key", 0, "exclude", [
+        "fol_1",
+        "fol_1",
+      ]);
+      expect(notes.map((n) => n.id)).toEqual(["not_a", "not_c"]);
+      expect(mockRequestUrl).toHaveBeenCalledTimes(2);
+      expect(folderIdOf(0)).toBeNull();
+      expect(folderIdOf(1)).toBe("fol_1");
+    });
+
+    test.each(["include", "exclude"] as const)(
+      "%s: a deleted folder fails the listing instead of widening it",
+      async (mode) => {
+        mockRequestUrl
+          .mockResolvedValueOnce(page("not_a"))
+          .mockResolvedValue({ status: 404, json: {} });
+        await expect(
+          listAllNoteSummaries("grn_key", 0, mode, ["fol_ok", "fol_gone"])
+        ).rejects.toBeInstanceOf(GranolaFolderError);
+      }
+    );
+
+    test("every listing in one sync uses the same created_after cutoff", async () => {
+      mockRequestUrl.mockResolvedValue(page());
+      await listAllNoteSummaries("grn_key", 7, "exclude", ["fol_1", "fol_2"]);
+      const cutoffs = mockRequestUrl.mock.calls.map((call) =>
+        new URL(call[0].url).searchParams.get("created_after")
+      );
+      expect(cutoffs).toHaveLength(3);
+      expect(new Set(cutoffs).size).toBe(1);
+    });
   });
 
   test("cuts off at the start of the local day so days are listed in full", async () => {
