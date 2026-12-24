@@ -131,24 +131,15 @@ export function noteDetailToGranolaDoc(detail: NoteDetailV1): GranolaDoc {
   };
 }
 
-/**
- * Lists all accessible note summaries, following cursors.
- * daysBack > 0 adds created_after to limit server-side. The cutoff is the
- * start of that local day, so a day is always listed in full: daily notes
- * rebuild a day's section from the notes listed for it, and a partial day
- * would drop the notes created before the cutoff.
- */
-export async function listAllNoteSummaries(
+/** Lists note summaries, following cursors; folderId limits it to that folder and its subfolders. */
+async function listNoteSummaries(
   apiKey: string,
-  daysBack: number
+  createdAfter: string | null,
+  folderId?: string
 ): Promise<NoteSummaryV1[]> {
   const params = new URLSearchParams({ page_size: String(PAGE_SIZE) });
-  if (daysBack > 0) {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - daysBack);
-    cutoff.setHours(0, 0, 0, 0);
-    params.set("created_after", cutoff.toISOString());
-  }
+  if (createdAfter) params.set("created_after", createdAfter);
+  if (folderId) params.set("folder_id", folderId);
 
   const notes: NoteSummaryV1[] = [];
   let cursor: string | null | undefined = undefined;
@@ -166,6 +157,84 @@ export async function listAllNoteSummaries(
 
   log.debug(`Listed ${notes.length} note summary/ies`);
   return notes;
+}
+
+export type FolderFilterMode = "disabled" | "include" | "exclude";
+
+/** A folder selected in the folder filter could not be listed (deleted, or not visible to this API key). */
+export class GranolaFolderError extends Error {
+  constructor(folderId: string) {
+    super(`Granola folder ${folderId} could not be listed`);
+    this.name = "GranolaFolderError";
+  }
+}
+
+/**
+ * Lists the note summaries to sync, newest first, following cursors.
+ *
+ * daysBack > 0 adds created_after to limit server-side. The cutoff is the
+ * start of that local day, so a day is always listed in full: daily notes
+ * rebuild a day's section from the notes listed for it, and a partial day
+ * would drop the notes created before the cutoff.
+ *
+ * The folder filter is applied by listing each selected folder through the
+ * API (a folder includes its subfolders), so a filtered-out note is never
+ * fetched in full: no body, transcript or attachment. A selected folder that
+ * cannot be listed fails the sync rather than widening it.
+ *
+ * - "include": only notes in the selected folders; none selected, none synced.
+ * - "exclude": every note except those in the selected folders.
+ */
+export async function listAllNoteSummaries(
+  apiKey: string,
+  daysBack: number,
+  folderFilterMode: FolderFilterMode = "disabled",
+  folderFilterIds: string[] = []
+): Promise<NoteSummaryV1[]> {
+  let createdAfter: string | null = null;
+  if (daysBack > 0) {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - daysBack);
+    cutoff.setHours(0, 0, 0, 0);
+    createdAfter = cutoff.toISOString();
+  }
+  if (folderFilterMode === "disabled") {
+    return listNoteSummaries(apiKey, createdAfter);
+  }
+
+  // Exclude lists everything first: a note filed into an excluded folder
+  // while the sync runs is then still caught by the folder listings below.
+  const all =
+    folderFilterMode === "exclude"
+      ? await listNoteSummaries(apiKey, createdAfter)
+      : [];
+
+  const inFolders = new Map<string, NoteSummaryV1>();
+  for (const folderId of new Set(folderFilterIds)) {
+    let notes: NoteSummaryV1[];
+    try {
+      notes = await listNoteSummaries(apiKey, createdAfter, folderId);
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (status === 404 || status === 400) throw new GranolaFolderError(folderId);
+      throw error;
+    }
+    for (const note of notes) inFolders.set(note.id, note);
+  }
+
+  if (folderFilterMode === "include") {
+    log.debug(`Folder filter: ${inFolders.size} note(s) in the selected folders`);
+    // Same newest-first order the API uses for a single listing
+    return [...inFolders.values()].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at)
+    );
+  }
+
+  const skipped = all.filter((note) => inFolders.has(note.id));
+  log.debug(
+    `Folder filter: skipping ${skipped.length} note(s) in excluded folders: ${skipped.map((note) => note.id).join(", ")}`
+  );
+  return all.filter((note) => !inFolders.has(note.id));
 }
 
 /** Fetches one note's full detail, optionally including the transcript. */

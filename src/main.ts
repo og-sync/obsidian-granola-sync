@@ -16,6 +16,7 @@ import {
   listAllNoteSummaries,
   fetchNoteDetail,
   GranolaAuthError,
+  GranolaFolderError,
   GranolaDoc,
   TranscriptEntry,
 } from "./services/granolaApi";
@@ -610,7 +611,9 @@ export default class GranolaSync extends Plugin {
       // Phase 1: cheap summary listing (id/title/timestamps only)
       let summaries = await listAllNoteSummaries(
         apiKey,
-        mode === "full" ? 0 : this.settings.syncDaysBack
+        mode === "full" ? 0 : this.settings.syncDaysBack,
+        this.settings.folderFilterMode,
+        this.settings.folderFilterIds
       );
       summaries = filterDocumentsByTitle(
         summaries,
@@ -675,6 +678,11 @@ export default class GranolaSync extends Plugin {
       if (error instanceof GranolaAuthError) {
         new Notice(
           "Granola sync error: The Granola API rejected your API key. Check it in the plugin settings.",
+          10000
+        );
+      } else if (error instanceof GranolaFolderError) {
+        new Notice(
+          "Granola sync error: A folder selected in the folder filter could not be listed, so nothing was synced. It may have been deleted. Check the folder filter in the plugin settings.",
           10000
         );
       } else {

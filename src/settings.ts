@@ -2,9 +2,12 @@ import { App, PluginSettingTab, Setting, Notice } from "obsidian";
 import type { TextComponent } from "obsidian";
 import { notifySync } from "./utils/notify";
 import { validatePattern } from "./utils/filenameUtils";
-import { verifyApiKey } from "./services/granolaApi";
+import { log } from "./utils/logger";
+import { verifyApiKey, listAllFolders } from "./services/granolaApi";
+import type { FolderFilterMode } from "./services/granolaApi";
 import type GranolaSync from "./main";
-import type { FolderMapData } from "./services/folderMapBuilder";
+import type { FolderMapData, FolderInfo } from "./services/folderMapBuilder";
+import { resolveFolderPath } from "./services/folderMapBuilder";
 import githubLogoSvg from "../assets/github-logo.svg";
 
 function appendSvg(target: HTMLElement, svgMarkup: string): void {
@@ -19,6 +22,9 @@ export interface FilterSettings {
   syncDaysBack: number;
   titleFilterMode: "disabled" | "include" | "exclude";
   titleFilterKeyword: string;
+  folderFilterMode: FolderFilterMode;
+  /** Granola folder IDs the folder filter applies to. */
+  folderFilterIds: string[];
 }
 
 export interface NoteSettings {
@@ -121,6 +127,8 @@ export const DEFAULT_SETTINGS: GranolaSyncSettings = {
   syncDaysBack: 7, // sync notes from last 7 days
   titleFilterMode: "disabled",
   titleFilterKeyword: "",
+  folderFilterMode: "disabled",
+  folderFilterIds: [],
   // NoteSettings
   syncNotes: true,
   syncPrivateNotes: false, // Opt-in: private notes are the most personal content in Granola
@@ -244,6 +252,9 @@ const SUBFOLDER_VARIABLES = ["year", "month", "day", "quarter"];
 
 export class GranolaSyncSettingTab extends PluginSettingTab {
   plugin: GranolaSync;
+  // Folder list for the folder filter, fetched once per settings tab
+  private fetchedFolders: Record<string, FolderInfo> | null = null;
+  private folderFetchStarted = false;
   private showAdvanced = false;
 
   constructor(app: App, plugin: GranolaSync) {
@@ -833,6 +844,80 @@ export class GranolaSyncSettingTab extends PluginSettingTab {
                 await this.plugin.saveSettings();
               })
           );
+      }
+
+      // The folder list is fetched when the settings open, so new and deleted
+      // folders show up without a sync. Until it arrives, or if it fails, the
+      // map stored by the last sync is used.
+      if (!this.folderFetchStarted && this.plugin.settings.apiKey) {
+        this.folderFetchStarted = true;
+        void listAllFolders(this.plugin.settings.apiKey)
+          .then((list) => {
+            this.fetchedFolders = {};
+            for (const folder of list) {
+              this.fetchedFolders[folder.id] = {
+                title: folder.name,
+                parentId: folder.parent_folder_id ?? null,
+              };
+            }
+            this.display();
+          })
+          .catch((error) => {
+            this.folderFetchStarted = false;
+            log.error("Could not list Granola folders:", error);
+          });
+      }
+      const folders =
+        this.fetchedFolders ??
+        this.plugin.settings._folderMapCache?.folders ??
+        {};
+      const folderFilterMode = this.plugin.settings.folderFilterMode;
+      new Setting(containerEl)
+        .setName("Folder filter")
+        .setDesc(
+          "Filter which notes are synced based on their Granola folder. A folder includes its subfolders. Notes already in your vault are not removed."
+        )
+        .addDropdown((dropdown) =>
+          dropdown
+            .addOption("disabled", "Disabled")
+            .addOption("include", "Only sync notes in the selected folders")
+            .addOption("exclude", "Never sync notes in the selected folders")
+            .setValue(folderFilterMode)
+            .onChange(async (value) => {
+              this.plugin.settings.folderFilterMode = value as FolderFilterMode;
+              await this.plugin.saveSettings();
+              this.display();
+            })
+        );
+
+      if (folderFilterMode !== "disabled") {
+        const options = Object.keys(folders)
+          .map((id) => ({ id, path: resolveFolderPath(id, folders) }))
+          .sort((a, b) => a.path.localeCompare(b.path));
+        // Keep a selected folder that is no longer listed, so it can be cleared
+        for (const id of this.plugin.settings.folderFilterIds) {
+          if (!folders[id]) options.push({ id, path: `${id} (not found)` });
+        }
+        new Setting(containerEl)
+          .setName("Folders")
+          .setDesc(
+            "A note filed in several folders matches if any one of them is selected."
+          );
+        for (const { id, path } of options) {
+          new Setting(containerEl).setName(path).addToggle((toggle) =>
+            toggle
+              .setValue(this.plugin.settings.folderFilterIds.includes(id))
+              .onChange(async (selected) => {
+                const others = this.plugin.settings.folderFilterIds.filter(
+                  (other) => other !== id
+                );
+                this.plugin.settings.folderFilterIds = selected
+                  ? [...others, id]
+                  : others;
+                await this.plugin.saveSettings();
+              })
+          );
+        }
       }
 
       // Debugging

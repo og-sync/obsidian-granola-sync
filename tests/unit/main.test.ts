@@ -581,7 +581,7 @@ describe("GranolaSync", () => {
 
       await plugin.sync({ mode: "full" });
 
-      expect(listAllNoteSummaries).toHaveBeenCalledWith(mockApiKey, 0);
+      expect(listAllNoteSummaries).toHaveBeenCalledWith(mockApiKey, 0, "disabled", []);
     });
 
     it("should hydrate all notes in full sync mode even when local copies exist", async () => {
@@ -606,7 +606,7 @@ describe("GranolaSync", () => {
 
       await plugin.sync();
 
-      expect(listAllNoteSummaries).toHaveBeenCalledWith(mockApiKey, 7);
+      expect(listAllNoteSummaries).toHaveBeenCalledWith(mockApiKey, 7, "disabled", []);
     });
 
     it("should request transcripts with note detail when transcripts enabled", async () => {
