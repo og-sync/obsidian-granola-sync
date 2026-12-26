@@ -60,6 +60,8 @@ As of version 2.1.0 the plugin authenticates with a personal API key against Gra
 - The note body is the **AI-enhanced summary** (`summary_markdown`).
 - **Private notes** (optional): the notes you typed yourself during the meeting. Turn on **Sync private notes** and they are written above the summary in the same file, under a `Private notes` heading, with the summary under a `Summary` heading. Granola returns them only when your API key is a personal key and you own the meeting — shared or teammate-owned meetings sync exactly as before. Existing notes pick them up on the next **Full sync**.
 - **Photos and screenshots**: images returned in Get Note's `attachments` array are downloaded to `Granola Attachments/<date>, <meeting name>/` by default (customize the base folder with **Attachment base folder** in settings; for example, `9. Granola notes/Attachments`) and embedded in the note in Granola's stored order. Existing images are reused on later syncs. Run a **Full sync** to add images to notes that were already synced before this release.
+  Attachment downloads support Granola’s short-lived signed URLs. When a URL expires, sync fetches fresh note metadata and retries the image once. Existing local images are reused, and notes embed vault files rather than temporary URLs. If an image download still fails, use **Full sync** to retry missing images. No additional setting or API permission is needed.
+
 - **Transcripts** (optional), with speaker names when Granola can identify them.
 - **Folders**: notes carry their Granola folder membership in frontmatter, including nested paths.
 - Attendees, timestamps, and a `web_url` link back to the note in the Granola web app.

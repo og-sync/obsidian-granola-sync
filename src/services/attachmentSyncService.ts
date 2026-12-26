@@ -20,7 +20,8 @@ const SAFE_ID = /^[A-Za-z0-9_-]+$/;
 export class AttachmentSyncService {
   constructor(
     private app: App,
-    private settings: Pick<GranolaSyncSettings, "customAttachmentBaseFolder"> = {}
+    private settings: Pick<GranolaSyncSettings, "customAttachmentBaseFolder"> = {},
+    private refreshAttachments?: (doc: GranolaDoc) => Promise<GranolaAttachment[]>
   ) {}
 
   private getAttachmentBaseFolder(): string {
@@ -56,11 +57,34 @@ export class AttachmentSyncService {
     }
 
     try {
-      // Attachment URLs are capability URLs and can change. Request the
-      // current URL without sending the Granola API key to its host.
-      const url = new URL(attachment.url);
-      if (url.protocol !== "https:") throw new Error("Attachment URL must use HTTPS");
-      const response = await requestUrl({ url: url.href, method: "GET", throw: false });
+      // Signed URLs can expire while other notes/transcripts are hydrated.
+      // Refresh only this attachment, at most once, and match by stable ID.
+      let current = attachment;
+      let refreshed = false;
+      const refresh = async (): Promise<void> => {
+        if (!this.refreshAttachments) throw new Error("Attachment refresh unavailable");
+        refreshed = true;
+        const candidates = await this.refreshAttachments(doc);
+        const match = candidates.find((item) => item.id === attachment.id);
+        if (!match || match.type !== attachment.type) {
+          throw new Error("Attachment no longer available");
+        }
+        current = match;
+      };
+      if (current.url_expires_at && Date.parse(current.url_expires_at) <= Date.now() + 5000) {
+        await refresh();
+      }
+      const download = () => {
+        // Capability URLs must never receive the Granola API key.
+        const url = new URL(current.url);
+        if (url.protocol !== "https:") throw new Error("Attachment URL must use HTTPS");
+        return requestUrl({ url: url.href, method: "GET", throw: false });
+      };
+      let response = await download();
+      if (!refreshed && this.refreshAttachments && [401, 403].includes(response.status)) {
+        await refresh();
+        response = await download();
+      }
       if (response.status !== 200) throw new Error(`HTTP ${response.status}`);
       const contentType = Object.entries(response.headers).find(
         ([name]) => name.toLowerCase() === "content-type"
@@ -79,8 +103,9 @@ export class AttachmentSyncService {
       const path = `${stem}.${ext}`;
       await this.app.vault.createBinary(path, response.arrayBuffer);
       return path;
-    } catch (error) {
-      log.warn(`Could not save attachment ${attachment.id} for note ${doc.id}:`, error);
+    } catch {
+      // Network errors can contain signed URLs; log IDs only.
+      log.warn(`Could not save attachment ${attachment.id} for note ${doc.id}; retry with Full sync.`);
       return null;
     }
   }

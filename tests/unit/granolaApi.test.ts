@@ -380,3 +380,18 @@ describe("noteDetailToGranolaDoc", () => {
     expect(doc.private_notes_text).toBeNull();
   });
 });
+
+// Validation issues include path inputs (potentially the entire note).
+// Capture the external logger to ensure signed URLs never reach diagnostics.
+test("does not log signed URLs when fresh attachment metadata is malformed", async () => {
+  const { log } = jest.requireMock("../../src/utils/logger");
+  log.error.mockClear();
+  const secretUrl = "https://cdn.example/photo?signature=private-token";
+  mockRequestUrl.mockResolvedValueOnce({ status: 200, json: {
+    ...summary("not_a"),
+    attachments: [{ id: "att_a", object: "attachment", type: "photo", url: secretUrl, width: "invalid", height: 50 }],
+  } });
+  await expect(fetchNoteDetail("grn_key", "not_a", false)).rejects.toThrow("Invalid response");
+  expect(log.error).toHaveBeenCalled();
+  expect(JSON.stringify(log.error.mock.calls)).not.toContain("private-token");
+});

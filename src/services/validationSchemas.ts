@@ -48,6 +48,7 @@ export const NoteAttachmentSchema = v.object({
   // Keep this open so future types can be ignored without failing the note.
   type: v.string(),
   url: v.string(),
+  url_expires_at: v.optional(v.string()),
   width: v.number(),
   height: v.number(),
 });

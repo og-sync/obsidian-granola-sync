@@ -111,3 +111,11 @@ describe("v1 schemas", () => {
     expect(v.safeParse(ListNotesResponseSchema, { nope: true }).success).toBe(false);
   });
 });
+
+test("preserves signed attachment expiry for the download pipeline", () => {
+  const detail = v.parse(NoteDetailSchema, {
+    ...noteSummary,
+    attachments: [{ id: "att_a", object: "attachment", type: "photo", url: "https://cdn.example/image", url_expires_at: "2026-12-10T12:01:00Z", width: 100, height: 50 }],
+  });
+  expect(detail.attachments[0].url_expires_at).toBe("2026-12-10T12:01:00Z");
+});
