@@ -6,7 +6,7 @@
 <a href="https://buymeacoffee.com/kayaic"><img src="assets/bmc-button.svg" alt="Buy Me A Coffee" height="60"></a>
 
 > [!IMPORTANT]
-> **Upgrading from 2.0.x? The plugin now connects differently.** Granola broke the old credential-based login in app version 7.427.0, so as of 2.1.0 this plugin uses Granola's **official API** instead. You'll need to create an API key in the Granola desktop app (**Settings → Connectors → API keys** — note that API keys require a **paid Granola plan**) and paste it into the plugin settings. Everything else — your synced notes and settings — carries over untouched.
+> **Upgrading from 2.0.x? The plugin now connects differently.** Granola broke the old credential-based login in app version 7.427.0, so as of 2.1.0 this plugin uses Granola's **official API** instead. You'll need to create an API key in the Granola desktop app (**Connect → Personal API keys** — note that API keys require a **Business or Enterprise Granola plan**) and paste it into the plugin settings. Everything else — your synced notes and settings — carries over untouched.
 
 This plugin pulls your [Granola](https://granola.ai) meeting notes and transcripts into your Obsidian vault as plain Markdown - so they're searchable, linkable, and yours to keep, instead of locked away in Granola, separate from everything else you know.
 
@@ -43,7 +43,7 @@ As of version 2.1.0 the plugin authenticates with a personal API key against Gra
 
 ## Setup
 
-1. In the Granola desktop app, go to **Settings → Connectors → API keys** and create a new key with the **Personal notes** scope. (Enterprise workspaces need an admin to enable API keys first.)
+1. In the Granola desktop app, go to **Connect → Personal API keys** and create a new key with the **Personal notes** scope. API keys require a **Business or Enterprise** plan; Enterprise admins control which access scopes members can use. See the [official API setup guide](https://docs.granola.ai/introduction#get-a-personal-api-key).
 2. In Obsidian, open the plugin settings and paste the key (`grn_…`) into **Granola API key**.
 3. Click **Test connection** to confirm it works.
 4. Run the command **Sync from Granola**, or enable periodic sync.

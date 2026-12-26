@@ -200,8 +200,8 @@ export default class GranolaSync extends Plugin {
     if (!this.settings.apiKey) {
       new Notice(
         "Granola sync now uses Granola's official API and needs an API key to sync. " +
-          "Create one in the Granola app under settings → connectors → API keys " +
-          "(requires a paid Granola plan), then paste it in the plugin settings.",
+          "Create one in the Granola app under connect → personal API keys " +
+          "(requires a Business or Enterprise Granola plan), then paste it in the plugin settings.",
         0
       );
       return;
@@ -518,7 +518,7 @@ export default class GranolaSync extends Plugin {
     const apiKey = this.settings.apiKey;
     if (!apiKey) {
       new Notice(
-        "Granola sync: No API key configured. Create one in Granola → settings → connectors → API keys, then paste it in the plugin settings.",
+        "Granola sync: No API key configured. Create one in Granola → connect → personal API keys, then paste it in the plugin settings.",
         10000
       );
       return;
@@ -589,7 +589,7 @@ export default class GranolaSync extends Plugin {
     const apiKey = this.settings.apiKey;
     if (!apiKey) {
       new Notice(
-        "Granola sync: No API key configured. Create one in Granola → settings → connectors → API keys, then paste it in the plugin settings.",
+        "Granola sync: No API key configured. Create one in Granola → connect → personal API keys, then paste it in the plugin settings.",
         10000
       );
       return;

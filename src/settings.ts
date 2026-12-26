@@ -98,7 +98,7 @@ export type GranolaSyncSettings = NoteSettings &
   TranscriptSettings &
   AutomaticSyncSettings &
   FilterSettings & {
-    /** Granola public API key (grn_…), created in Granola → Settings → Connectors → API keys. */
+    /** Granola public API key (grn_…), created in Granola → Connect → Personal API keys. */
     apiKey: string;
     enableDebugLogging: boolean;
     showSyncNotifications: boolean;
@@ -300,7 +300,7 @@ export class GranolaSyncSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName("Granola API key")
       .setDesc(
-        "Create a key in the Granola desktop app under settings → connectors → API keys (scope: Personal notes), then paste it here."
+        "Create a key in the Granola desktop app under connect → personal API keys (scope: Personal notes), then paste it here."
       )
       .addText((text) => {
         text.inputEl.type = "password";
